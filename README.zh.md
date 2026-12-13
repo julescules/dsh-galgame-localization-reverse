@@ -85,7 +85,12 @@ python -X utf8 skill\scripts\vn_project_audit.py plan D:\Games\Example `
 
 `vn_script_adapter.py` 将普通 KiriKiri `.ks`、TyranoScript `data/scenario/*.ks`、Ren'Py `.rpy`、Artemis `.ast` 和 NScripter `0.txt` 文本提取为 UTF-8 JSONL，同时保存源文本哈希、整行哈希、路径、行号、编码、BOM、换行、前缀和后缀。回注始终写入独立输出目录；原文发生变化时 fail closed。
 
+在新游戏上使用适配器前，先对未改动的安装目录运行 `verify`。它会先提取，再把每个片段原样回注到临时目录，逐字节比对每个文件；然后把每个片段替换成唯一的探针字符串，重新提取，检查每个片段是否仍在同一行、前后缀不变。它不会在游戏目录旁写任何文件，发现任何不一致就以退出码 1 结束，是在真实游戏上验证引擎（尤其是 Artemis）最快的方法。
+
 ```powershell
+python -X utf8 skill\scripts\vn_script_adapter.py verify D:\Games\Example\script `
+  --engine artemis --report D:\project\verify-artemis.json
+
 python -X utf8 skill\scripts\vn_script_adapter.py extract D:\Games\Example `
   --engine kirikiri --output D:\project\translations.jsonl
 
@@ -101,7 +106,7 @@ python -X utf8 skill\scripts\vn_script_adapter.py apply D:\Games\Example `
 | `artemis` | 散放或已从 `.pfs` 解出的 `.ast` 中的正文字符串和 `name = {"..."}` 角色名 | `{"标签"}` 表、键值字段、`--` 注释 |
 | `nscripter` | `0.txt` 中含日文的行 | 注释、标签、命令 |
 
-它不会打开 XP3/NSA/PFS 封包，也不宣称支持编译剧本。Ren'Py 与 Artemis 的译文写在双引号字符串内，回注时会拒绝含未转义 `"` 的译文。
+它不会打开 XP3/NSA/PFS 封包，也不宣称支持编译剧本。Ren'Py 与 Artemis 的译文写在双引号字符串内，回注时会拒绝含未转义 `"` 的译文。对 cp932/GBK 文件，回注会保留所有未翻译行的原始字节，因此 `≒` 等 NEC/IBM 重复编码符号不会被悄悄改写。
 
 ### 游戏更新后的安全翻译迁移
 

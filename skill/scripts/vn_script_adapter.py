@@ -2,7 +2,9 @@
 """Lossless text-script extraction and guarded apply for common VN engines.
 
 Supported adapters intentionally cover source scripts only: KiriKiri .ks,
-Ren'Py .rpy, and NScripter/ONScripter 0.txt-style text. Archives and compiled
+TyranoScript .ks, Ren'Py .rpy, Artemis .ast, and NScripter/ONScripter
+0.txt-style text. `verify` proves the round trip is lossless on a real game's
+files before anyone relies on `apply`. Archives and compiled
 scripts remain outside this tool's contract.
 """
 from __future__ import annotations
@@ -97,6 +99,38 @@ def _encode(text: str, encoding: str, bom: str) -> bytes:
     if bom == "utf-16-be":
         return codecs.BOM_UTF16_BE + payload
     return payload
+
+
+# Line separators recognised by str.splitlines() that are single ASCII bytes in
+# cp932/gbk/utf-8 (never DBCS trail bytes, which start at 0x40).
+_ASCII_LINE_BREAK_RE = re.compile(rb"\r\n|[\r\n\x0b\x0c\x1c\x1d\x1e]")
+_UTF8_LINE_BREAK_RE = re.compile(rb"\r\n|[\r\n\x0b\x0c\x1c\x1d\x1e]|\xc2\x85|\xe2\x80[\xa8\xa9]")
+
+
+def _raw_lines(path: Path, encoding: str, bom: str, lines: list[str]) -> list[bytes | None] | None:
+    """Return each decoded line's original bytes, or None when re-encoding is already lossless.
+
+    UTF-8/UTF-16 decode+encode is byte-exact under strict errors. Legacy multibyte
+    codecs are not: cp932 maps several NEC/IBM byte pairs to one code point, so
+    re-encoding a whole file would rewrite lines nobody translated.
+    """
+    codec = "utf-8" if encoding == "utf-8-sig" else encoding
+    if codec.replace("_", "-").casefold() in {"utf-8", "utf8", "utf-16", "utf-16-le", "utf-16-be"}:
+        return None
+    data = path.read_bytes()
+    if bom == "utf-8":
+        data = data[len(codecs.BOM_UTF8):]
+    pattern = _UTF8_LINE_BREAK_RE if codec.casefold() in {"utf-8", "utf8"} else _ASCII_LINE_BREAK_RE
+    chunks: list[bytes | None] = []
+    start = 0
+    for match in pattern.finditer(data):
+        chunks.append(data[start:match.end()])
+        start = match.end()
+    if start < len(data):
+        chunks.append(data[start:])
+    if len(chunks) != len(lines) or any(chunk.decode(codec, errors="strict") != line for chunk, line in zip(chunks, lines)):
+        return None
+    return chunks
 
 
 def _line_body(line: str) -> tuple[str, str]:
@@ -279,6 +313,7 @@ def apply_records(source_root: Path, translations: Iterable[dict[str, Any]], out
         if detected != records[0].get("encoding") or bom != records[0].get("bom", ""):
             raise ValueError(f"encoding or BOM drift for {relative}")
         lines = text.splitlines(keepends=True)
+        raw_lines = _raw_lines(source, detected, bom, lines)
         for record in sorted(records, key=lambda item: int(item["line"]), reverse=True):
             index = int(record["line"]) - 1
             if index < 0 or index >= len(lines):
@@ -296,14 +331,120 @@ def apply_records(source_root: Path, translations: Iterable[dict[str, Any]], out
             if record.get("engine") in QUOTED_TARGET_ENGINES and _has_unescaped_quote(target):
                 raise ValueError(f"{record.get('engine')} target contains an unescaped quote: {record.get('segment_id')}")
             lines[index] = str(record.get("prefix", "")) + target + str(record.get("suffix", "")) + newline
+            if raw_lines is not None:
+                raw_lines[index] = None
             applied += 1
         destination = (output_root / Path(relative)).resolve(strict=False)
         if output_root != destination and output_root not in destination.parents:
             raise ValueError(f"output escaped root: {destination}")
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(_encode("".join(lines), detected, bom))
+        if raw_lines is None:
+            payload = _encode("".join(lines), detected, bom)
+        else:
+            # Untouched lines keep their original bytes so legacy duplicate code points
+            # (for example NEC row-13 symbols in cp932) are not silently normalized.
+            codec = "utf-8" if detected == "utf-8-sig" else detected
+            payload = (codecs.BOM_UTF8 if bom == "utf-8" else b"") + b"".join(
+                raw if raw is not None else line.encode(codec, errors="strict") for raw, line in zip(raw_lines, lines)
+            )
+        destination.write_bytes(payload)
         written.append(relative)
     return {"schema": SCHEMA_VERSION, "status": "APPLIED", "segments": applied, "files": written, "source_files_changed": 0}
+
+
+def _probe_target(index: int) -> str:
+    # Kana keeps the probe detectable by the NScripter adapter and encodable in cp932, gbk, and UTF-8/16.
+    return f"テスト{index:06d}"
+
+
+def _first_difference(left: bytes, right: bytes) -> int | None:
+    for offset, (a, b) in enumerate(zip(left, right)):
+        if a != b:
+            return offset
+    return None if len(left) == len(right) else min(len(left), len(right))
+
+
+def verify_roundtrip(root: Path, engine: str, encoding: str = "auto", *, probe: bool = True) -> dict[str, Any]:
+    """Prove the adapter is lossless on real files without writing next to them.
+
+    1. identity: extract, apply every segment with target == source into a temp
+       root, and require byte-identical output for every file.
+    2. probe (optional): apply a unique placeholder to every segment, re-extract
+       the temp output, and require the same segment ids, line count, prefixes,
+       and suffixes with the probe as the new source. This catches adapters that
+       would lose track of a line once its text is translated.
+    """
+    root = root.resolve(strict=True)
+    base = root.parent if root.is_file() else root
+    records = extract_records(root, engine, encoding)
+    files: dict[str, dict[str, Any]] = {}
+    for path in _files(root, engine):
+        relative = path.relative_to(base).as_posix()
+        files[relative] = {"path": relative, "segments": 0, "identity": "NO_SEGMENTS"}
+    for record in records:
+        entry = files[record["path"]]
+        entry["segments"] += 1
+        entry["encoding"] = record["encoding"]
+        entry["bom"] = record["bom"]
+    failures: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory(prefix="vn-script-verify-") as temp_value:
+        temp = Path(temp_value)
+        identity_root = temp / "identity"
+        identity = [dict(record, target=record["source"]) for record in records]
+        if identity:
+            apply_records(base, identity, identity_root, allow_empty=True)
+        for relative, entry in files.items():
+            if not entry["segments"]:
+                continue
+            original = (base / relative).read_bytes()
+            rebuilt = (identity_root / relative).read_bytes()
+            offset = _first_difference(original, rebuilt)
+            if offset is None:
+                entry["identity"] = "IDENTICAL"
+            else:
+                entry["identity"] = "MISMATCH"
+                entry["first_difference_offset"] = offset
+                failures.append({"check": "identity", "path": relative, "offset": offset})
+        if probe and records:
+            probe_root = temp / "probe"
+            probed = []
+            for index, record in enumerate(records):
+                probed.append(dict(record, target=_probe_target(index)))
+            apply_records(base, probed, probe_root)
+            expected = {record["segment_id"]: record for record in probed}
+            seen: set[str] = set()
+            for record in extract_records(probe_root, engine, encoding):
+                segment_id = record["segment_id"]
+                original = expected.get(segment_id)
+                if original is None:
+                    failures.append({"check": "probe", "segment_id": segment_id, "reason": "unexpected segment after apply"})
+                    continue
+                seen.add(segment_id)
+                if (record["source"], record["prefix"], record["suffix"]) != (original["target"], original["prefix"], original["suffix"]):
+                    failures.append({"check": "probe", "segment_id": segment_id, "reason": "segment boundaries moved after apply", "extracted": record["source"]})
+            for segment_id in sorted(set(expected) - seen):
+                failures.append({"check": "probe", "segment_id": segment_id, "reason": "segment no longer extracted after apply"})
+            for relative, entry in files.items():
+                if not entry["segments"]:
+                    continue
+                before = len((base / relative).read_bytes().splitlines())
+                after = len((probe_root / relative).read_bytes().splitlines())
+                if before != after:
+                    failures.append({"check": "probe", "path": relative, "reason": f"line count changed {before} -> {after}"})
+    for entry in files.values():
+        entry["status"] = "FAIL" if any(item.get("path") == entry["path"] or str(item.get("segment_id", "")).startswith(entry["path"] + ":") for item in failures) else "PASS"
+    return {
+        "schema": SCHEMA_VERSION,
+        "command": "verify",
+        "engine": engine,
+        "status": "FAIL" if failures else ("PASS" if records else "NO_SEGMENTS"),
+        "files": sorted(files.values(), key=lambda item: item["path"]),
+        "file_count": len(files),
+        "segments": len(records),
+        "probe": bool(probe and records),
+        "failures": failures,
+        "source_files_changed": 0,
+    }
 
 
 def _write_jsonl(path: Path, records: Iterable[dict[str, Any]]) -> None:
@@ -364,6 +505,12 @@ def main(argv: list[str]) -> int:
     apply.add_argument("translations")
     apply.add_argument("--output-root", required=True)
     apply.add_argument("--allow-empty", action="store_true")
+    verify = sub.add_parser("verify", help="extract -> apply -> byte-compare in a temp dir; never writes next to the source")
+    verify.add_argument("source")
+    verify.add_argument("--engine", choices=tuple(ENGINE_EXTENSIONS), required=True)
+    verify.add_argument("--encoding", default="auto")
+    verify.add_argument("--no-probe", action="store_true", help="skip the placeholder re-extraction check")
+    verify.add_argument("--report", help="write the JSON report here (outside the source tree)")
     args = parser.parse_args(argv)
     if args.selftest:
         return _selftest()
@@ -379,6 +526,23 @@ def main(argv: list[str]) -> int:
         report = apply_records(Path(args.source_root), _load_jsonl(Path(args.translations)), Path(args.output_root), allow_empty=args.allow_empty)
         print(json.dumps(report, ensure_ascii=False, sort_keys=True))
         return 0
+    if args.command == "verify":
+        source = Path(args.source)
+        if args.report:
+            _outside(Path(args.report), source)
+        report = verify_roundtrip(source, args.engine, args.encoding, probe=not args.no_probe)
+        if args.report:
+            report_path = Path(args.report)
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        for item in report["files"]:
+            print(f"{item['status']:4} {item['identity']:11} segments={item['segments']:<6} {item['path']}")
+        for failure in report["failures"][:20]:
+            print("  " + json.dumps(failure, ensure_ascii=False, sort_keys=True))
+        if len(report["failures"]) > 20:
+            print(f"  ... {len(report['failures']) - 20} more failures (see --report)")
+        print(f"status={report['status']} engine={args.engine} files={report['file_count']} segments={report['segments']} probe={report['probe']} source_files_changed=0")
+        return 1 if report["status"] == "FAIL" else 0
     parser.print_help()
     return 2
 

@@ -5,8 +5,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
-from vn_script_adapter import _segment, apply_records, extract_records
+import vn_script_adapter
+from vn_script_adapter import _segment, apply_records, extract_records, verify_roundtrip
 
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples' / 'script-adapters'
 
@@ -150,6 +152,101 @@ class RoundTripTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8')
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((root / 'out.jsonl').exists())
+
+
+# cp932 "≒" encoded through the NEC row-13 duplicate; plain re-encoding turns 87 90 into 81 E0.
+NEC_NEARLY_EQUAL = b'\x87\x90'
+
+
+class LegacyBytePreservationTests(unittest.TestCase):
+    def test_untouched_cp932_lines_keep_nec_duplicate_bytes(self):
+        with tempfile.TemporaryDirectory(prefix='vn-adapter-') as folder:
+            root = Path(folder)
+            source, output = root / 'src', root / 'out'
+            source.mkdir()
+            original = b'*start\r\n;' + NEC_NEARLY_EQUAL + b' memo\r\n' + 'こんにちは[p]'.encode('cp932') + b'\r\n'
+            (source / 'scene.ks').write_bytes(original)
+            record = extract_records(source, 'kirikiri')[0]
+            apply_records(source, [dict(record, target='さようなら[p]')], output)
+            expected = original.replace('こんにちは'.encode('cp932'), 'さようなら'.encode('cp932'))
+            self.assertEqual((output / 'scene.ks').read_bytes(), expected)
+
+
+class VerifyTests(unittest.TestCase):
+    def test_every_example_passes_identity_and_probe(self):
+        for engine, folder in (
+            ('renpy', EXAMPLES / 'renpy'),
+            ('nscripter', EXAMPLES / 'nscripter'),
+            ('tyrano', EXAMPLES / 'tyrano' / 'data' / 'scenario'),
+            ('artemis', EXAMPLES / 'artemis'),
+        ):
+            with self.subTest(engine=engine):
+                report = verify_roundtrip(folder, engine)
+                self.assertEqual(report['status'], 'PASS', report['failures'])
+                self.assertTrue(report['probe'])
+                self.assertTrue(all(item['identity'] == 'IDENTICAL' for item in report['files'] if item['segments']))
+
+    def test_cp932_with_nec_symbols_passes(self):
+        with tempfile.TemporaryDirectory(prefix='vn-adapter-') as folder:
+            root = Path(folder)
+            (root / 'scene.ks').write_bytes(b';' + NEC_NEARLY_EQUAL + b'\r\n' + 'こんにちは[p]'.encode('cp932') + b'\r\n')
+            report = verify_roundtrip(root, 'kirikiri')
+            self.assertEqual(report['status'], 'PASS', report['failures'])
+            self.assertEqual(report['files'][0]['encoding'], 'cp932')
+
+    def test_identity_mismatch_is_reported_with_offset(self):
+        real_apply = vn_script_adapter.apply_records
+
+        def corrupting_apply(source_root, records, output_root, **kwargs):
+            result = real_apply(source_root, records, output_root, **kwargs)
+            target = Path(output_root) / result['files'][0]
+            target.write_bytes(target.read_bytes().replace(b'\r\n', b'\n'))
+            return result
+
+        with tempfile.TemporaryDirectory(prefix='vn-adapter-') as folder:
+            root = Path(folder)
+            (root / 'a.ks').write_bytes('本文です。[p]\r\n'.encode('utf-8'))
+            with mock.patch.object(vn_script_adapter, 'apply_records', corrupting_apply):
+                report = verify_roundtrip(root, 'kirikiri', probe=False)
+            self.assertEqual(report['status'], 'FAIL')
+            self.assertEqual(report['files'][0]['identity'], 'MISMATCH')
+            self.assertEqual(report['failures'][0]['offset'], len('本文です。[p]'.encode('utf-8')))
+
+    def test_probe_flags_segments_lost_after_apply(self):
+        with tempfile.TemporaryDirectory(prefix='vn-adapter-') as folder:
+            root = Path(folder)
+            (root / 'a.ks').write_text('本文です。[p]\n', encoding='utf-8')
+            # A target that the KiriKiri adapter treats as a tag line disappears on re-extraction.
+            with mock.patch.object(vn_script_adapter, '_probe_target', lambda index: '[p]'):
+                report = verify_roundtrip(root, 'kirikiri')
+            self.assertEqual(report['status'], 'FAIL')
+            self.assertEqual(report['failures'], [{'check': 'probe', 'segment_id': 'a.ks:1', 'reason': 'segment no longer extracted after apply'}])
+            self.assertEqual(report['files'][0]['status'], 'FAIL')
+
+    def test_files_without_segments_are_listed(self):
+        with tempfile.TemporaryDirectory(prefix='vn-adapter-') as folder:
+            root = Path(folder)
+            (root / 'tags.ks').write_text('*start\n[cm]\n', encoding='utf-8')
+            report = verify_roundtrip(root, 'kirikiri')
+            self.assertEqual(report['status'], 'NO_SEGMENTS')
+            self.assertEqual(report['files'][0]['identity'], 'NO_SEGMENTS')
+
+    def test_cli_writes_report_and_leaves_source_untouched(self):
+        with tempfile.TemporaryDirectory(prefix='vn-adapter-') as folder:
+            root = Path(folder)
+            source = root / 'src'
+            source.mkdir()
+            (source / 'a.ks').write_text('本文です。[p]\n', encoding='utf-8')
+            before = sorted(path.name for path in source.iterdir())
+            script = str(Path(__file__).with_name('vn_script_adapter.py'))
+            base = [sys.executable, '-B', '-X', 'utf8', script, 'verify', str(source), '--engine', 'kirikiri']
+            inside = subprocess.run(base + ['--report', str(source / 'r.json')], capture_output=True, text=True, encoding='utf-8')
+            self.assertNotEqual(inside.returncode, 0)
+            result = subprocess.run(base + ['--report', str(root / 'r.json')], capture_output=True, text=True, encoding='utf-8')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('status=PASS', result.stdout)
+            self.assertEqual(json.loads((root / 'r.json').read_text(encoding='utf-8'))['status'], 'PASS')
+            self.assertEqual(sorted(path.name for path in source.iterdir()), before)
 
 
 if __name__ == '__main__':
