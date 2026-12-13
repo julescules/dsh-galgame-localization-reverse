@@ -81,7 +81,7 @@ python -X utf8 skill\scripts\vn_project_audit.py plan D:\Games\Example `
 
 ### 可往返的源脚本适配器
 
-`vn_script_adapter.py` 将普通 KiriKiri `.ks`、Ren'Py `.rpy` 和 NScripter `0.txt` 文本提取为 UTF-8 JSONL，同时保存源文本哈希、整行哈希、路径、行号、编码、BOM、换行、前缀和后缀。回注始终写入独立输出目录；原文发生变化时 fail closed。
+`vn_script_adapter.py` 将普通 KiriKiri `.ks`、TyranoScript `data/scenario/*.ks`、Ren'Py `.rpy`、Artemis `.ast` 和 NScripter `0.txt` 文本提取为 UTF-8 JSONL，同时保存源文本哈希、整行哈希、路径、行号、编码、BOM、换行、前缀和后缀。回注始终写入独立输出目录；原文发生变化时 fail closed。
 
 ```powershell
 python -X utf8 skill\scripts\vn_script_adapter.py extract D:\Games\Example `
@@ -91,7 +91,15 @@ python -X utf8 skill\scripts\vn_script_adapter.py apply D:\Games\Example `
   D:\project\translations.jsonl --output-root D:\project\rebuilt
 ```
 
-它不会打开 XP3/NSA 封包，也不宣称支持编译剧本。
+| `--engine` | 提取 | 不提取 |
+|---|---|---|
+| `kirikiri` | 正文行，行内标签保留在片段中 | `;` 注释、`*` 标签、`@` 命令和纯标签行、`[iscript]` 脚本块 |
+| `tyrano` | 同 KiriKiri | 另外跳过 `#角色名` 行、`/* */` 注释、`[html]` 块 |
+| `renpy` | 台词（含角色、表情属性、字符串角色名、`with` 转场）、菜单选项、`new` 字符串、`_()`/`__()` | `old` 字符串，以及 `voice`/`play`/`show`/`define` 等语句 |
+| `artemis` | 散放或已从 `.pfs` 解出的 `.ast` 中的正文字符串和 `name = {"..."}` 角色名 | `{"标签"}` 表、键值字段、`--` 注释 |
+| `nscripter` | `0.txt` 中含日文的行 | 注释、标签、命令 |
+
+它不会打开 XP3/NSA/PFS 封包，也不宣称支持编译剧本。Ren'Py 与 Artemis 的译文写在双引号字符串内，回注时会拒绝含未转义 `"` 的译文。
 
 ### 游戏更新后的安全翻译迁移
 
@@ -174,7 +182,7 @@ node scripts/build-release-metadata.mjs .\dsh-galgame-localization-reverse-0.9.1
 .\scripts\verify-release.ps1 -PackagePath .\dsh-galgame-localization-reverse-0.9.1.tgz -ChecksumsPath .\builds\v0.9.1\SHA256SUMS
 ```
 
-检查包含 Provider 测试，以及计划生成、脚本适配、翻译记忆迁移、翻译 QA 和全部补丁／资源工具的确定性自测。每个 Release 还会发布 SHA-256 与 CycloneDX SBOM 证据。
+检查包含 Provider 测试，计划生成、脚本适配、翻译记忆迁移、翻译 QA 和全部补丁／资源工具的确定性自测，以及 `skill/scripts/test_*.py` 单元测试（适配器逐字节往返、QA 门禁、迁移决策、审核导入、补丁应用与回滚）。每个 Release 还会发布 SHA-256 与 CycloneDX SBOM 证据。
 
 ## 边界
 

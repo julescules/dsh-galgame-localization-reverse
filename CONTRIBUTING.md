@@ -5,7 +5,7 @@ Contributions should solve a reproducible visual-novel localization problem whil
 ## Before opening a pull request
 
 1. Base the change on observable file or runtime evidence. Keep confirmed facts, hypotheses, and unresolved questions separate.
-2. Add a synthetic fixture or deterministic self-test. Do not commit commercial game files, decrypted archives, credentials, title-specific keys, license data, saves, or private user paths.
+2. Add a synthetic fixture plus a deterministic self-test or a `skill/scripts/test_*.py` unit test. Do not commit commercial game files, decrypted archives, credentials, title-specific keys, license data, saves, or private user paths.
 3. Keep inspection and QA commands read-only by default. Any mutation must be explicit, hash-bound, verified, and reversible.
 4. Preserve UTF-8 and test paths containing spaces and CJK characters.
 5. Run:

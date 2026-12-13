@@ -19,7 +19,7 @@ from typing import Any, Iterable
 
 
 SCHEMA_VERSION = "vn-project-audit/v2"
-SCRIPT_EXTENSIONS = {".ks", ".tjs", ".rpy", ".rpyc", ".txt", ".scn", ".mes", ".mjo", ".ss", ".json"}
+SCRIPT_EXTENSIONS = {".ks", ".tjs", ".rpy", ".rpyc", ".txt", ".scn", ".mes", ".mjo", ".ss", ".json", ".ast"}
 ARCHIVE_EXTENSIONS = {".xp3", ".nsa", ".ns2", ".sar", ".arc", ".pfs", ".pac", ".dat", ".cpk"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".g00", ".gxt", ".akb", ".cbg"}
 FONT_EXTENSIONS = {".ttf", ".otf", ".ttc", ".woff", ".woff2"}
@@ -80,12 +80,20 @@ ENGINE_RULES = (
         ("scenario", ("data/scenario/*.ks",)),
         ("runtime", ("nw.dll", "package.json")),
     )),
+    EngineRule("Artemis", "references/engine-signatures.md", "Artemis .ast source-script adapter after .pfs extraction", (
+        ("archive", ("root.pfs", "root.pfs.*", "*.pfs")),
+        ("script", ("*.ast",)),
+        ("system", ("system/*.lua", "system.ini")),
+    )),
 )
 
+# engine -> (adapter name, script pattern, root relative to <GAME_DIR> that holds the scripts)
 ADAPTER_ENGINES = {
-    "KiriKiri": ("kirikiri", "*.ks"),
-    "Ren'Py": ("renpy", "*.rpy"),
-    "NScripter/ONScripter": ("nscripter", "0.txt"),
+    "KiriKiri": ("kirikiri", "*.ks", ""),
+    "TyranoScript": ("tyrano", "data/scenario/*.ks", "/data/scenario"),
+    "Ren'Py": ("renpy", "*.rpy", ""),
+    "Artemis": ("artemis", "*.ast (loose or extracted from .pfs)", ""),
+    "NScripter/ONScripter": ("nscripter", "0.txt", ""),
 }
 
 
@@ -270,12 +278,12 @@ def build_localization_plan(report: dict[str, Any]) -> dict[str, Any]:
     ]
     route = "Collect a second independent engine signal before extraction."
     if engine in ADAPTER_ENGINES:
-        adapter, pattern = ADAPTER_ENGINES[engine]
+        adapter, pattern, subdir = ADAPTER_ENGINES[engine]
         route = f"Use the lossless {engine} source-script adapter for {pattern}; archives and compiled scripts stay out of scope."
         commands.extend([
-            f"python -X utf8 skill/scripts/vn_script_adapter.py extract <GAME_DIR> --engine {adapter} --output <PROJECT_DIR>/translations.jsonl",
+            f"python -X utf8 skill/scripts/vn_script_adapter.py extract <GAME_DIR>{subdir} --engine {adapter} --output <PROJECT_DIR>/translations.jsonl",
             "python -X utf8 skill/scripts/vn_qa.py check <PROJECT_DIR>/translations.jsonl --require-complete --glossary <PROJECT_DIR>/glossary.json --report <REPORT_DIR>/translation-qa.json",
-            "python -X utf8 skill/scripts/vn_script_adapter.py apply <GAME_DIR> <PROJECT_DIR>/translations.jsonl --output-root <PROJECT_DIR>/rebuilt",
+            f"python -X utf8 skill/scripts/vn_script_adapter.py apply <GAME_DIR>{subdir} <PROJECT_DIR>/translations.jsonl --output-root <PROJECT_DIR>/rebuilt{subdir}",
         ])
     elif top:
         route = top["tool_hint"]
@@ -370,6 +378,12 @@ def _selftest() -> int:
     synthetic = {"engine_candidates": candidates}
     plan = build_localization_plan(synthetic)
     assert plan["engine"] == "KiriKiri" and "vn_script_adapter.py extract" in " ".join(plan["commands"]), plan
+    tyrano = detect_engines(["tyrano/tyrano.base.js", "data/scenario/first.ks", "package.json", "nw.dll"])
+    assert tyrano[0]["engine"] == "TyranoScript" and tyrano[0]["classification"] == "candidate", tyrano
+    tyrano_plan = " ".join(build_localization_plan({"engine_candidates": tyrano})["commands"])
+    assert "<GAME_DIR>/data/scenario --engine tyrano" in tyrano_plan, tyrano_plan
+    artemis = detect_engines(["root.pfs", "root.pfs.000", "script/main.ast"])
+    assert artemis[0]["engine"] == "Artemis" and artemis[0]["classification"] == "candidate", artemis
     print("selftest OK")
     return 0
 

@@ -1,0 +1,17 @@
+astver = 2.0
+ast = {
+	block_00000 = {
+		{"savetitle", text="プロローグ"},
+		text = {
+			ja = {
+				{
+					name = {"アイ"},
+					"おはよう。",
+					{"rt2"},
+					"今日も一日がんばろう。",
+				},
+			},
+		},
+		linknext = "block_00001",
+	},
+}

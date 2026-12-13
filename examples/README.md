@@ -24,6 +24,10 @@ python -X utf8 skill\scripts\vn_script_adapter.py extract examples\script-adapte
   --engine renpy --output test_outputs\renpy.jsonl
 python -X utf8 skill\scripts\vn_script_adapter.py extract examples\script-adapters\nscripter `
   --engine nscripter --output test_outputs\nscripter.jsonl
+python -X utf8 skill\scripts\vn_script_adapter.py extract examples\script-adapters\tyrano\data\scenario `
+  --engine tyrano --output test_outputs\tyrano.jsonl
+python -X utf8 skill\scripts\vn_script_adapter.py extract examples\script-adapters\artemis `
+  --engine artemis --output test_outputs\artemis.jsonl
 ```
 
 The project scan should identify KiriKiri as an evidence-backed candidate. The translation fixture intentionally fails: one record adds a control tag and another is empty. It is useful for testing CI failure output and report rendering.
