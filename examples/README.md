@@ -30,6 +30,12 @@ python -X utf8 skill\scripts\vn_script_adapter.py extract examples\script-adapte
   --engine artemis --output test_outputs\artemis.jsonl
 ```
 
+Prove the extract/apply round trip is byte-exact (nothing is written next to the source):
+
+```powershell
+python -X utf8 skill\scripts\vn_script_adapter.py verify examples\script-adapters\artemis --engine artemis
+```
+
 The project scan should identify KiriKiri as an evidence-backed candidate. The translation fixture intentionally fails: one record adds a control tag and another is empty. It is useful for testing CI failure output and report rendering.
 
 Migrate translations after a script update without overwriting either input:
