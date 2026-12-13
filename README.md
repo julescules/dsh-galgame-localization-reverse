@@ -84,7 +84,15 @@ python -X utf8 skill\scripts\vn_project_audit.py plan D:\Games\Example `
 
 ### Lossless source-script adapters
 
-`vn_script_adapter.py` extracts plain KiriKiri `.ks`, Ren'Py `.rpy`, and NScripter `0.txt` text into UTF-8 JSONL while preserving source hash, line hash, path, line number, encoding, BOM, newline, prefix, and suffix. Apply always writes to a separate output root and fails if the source changed.
+`vn_script_adapter.py` extracts plain KiriKiri `.ks`, TyranoScript `data/scenario/*.ks`, Ren'Py `.rpy`, Artemis `.ast`, and NScripter `0.txt` text into UTF-8 JSONL while preserving source hash, line hash, path, line number, encoding, BOM, newline, prefix, and suffix. Apply always writes to a separate output root and fails if the source changed.
+
+| `--engine` | Extracted | Left alone |
+|---|---|---|
+| `kirikiri` | text lines, inline tags kept in the segment | `;` comments, `*` labels, `@` and tag-only lines, `[iscript]` blocks |
+| `tyrano` | same as KiriKiri | also `#speaker` lines, `/* */` comments, `[html]` blocks |
+| `renpy` | dialogue (speaker, attributes, string speaker, `with`), menu choices, `new` strings, `_()`/`__()` | `old` strings, `voice`/`play`/`show`/`define` and other statements |
+| `artemis` | bare text strings and `name = {"..."}` speaker names in loose or extracted `.ast` | `{"tag"}` tables, keyed values, `--` comments |
+| `nscripter` | `0.txt` lines that contain Japanese | comments, labels, commands |
 
 ```powershell
 python -X utf8 skill\scripts\vn_script_adapter.py extract D:\Games\Example `
@@ -94,7 +102,7 @@ python -X utf8 skill\scripts\vn_script_adapter.py apply D:\Games\Example `
   D:\project\translations.jsonl --output-root D:\project\rebuilt
 ```
 
-It does not open XP3/NSA archives or claim compiled-script support.
+It does not open XP3/NSA/PFS archives or claim compiled-script support. Ren'Py and Artemis targets are written inside double-quoted strings, so apply rejects targets with an unescaped `"`.
 
 ### Safe translation migration after game updates
 
@@ -177,7 +185,7 @@ node scripts/build-release-metadata.mjs .\dsh-galgame-localization-reverse-0.9.1
 .\scripts\verify-release.ps1 -PackagePath .\dsh-galgame-localization-reverse-0.9.1.tgz -ChecksumsPath .\builds\v0.9.1\SHA256SUMS
 ```
 
-The check runs provider tests plus deterministic self-tests for planning, script adapters, translation-memory migration, translation QA, and all bundled patch/asset utilities. Each release also publishes SHA-256 and CycloneDX SBOM evidence.
+The check runs provider tests, deterministic self-tests for planning, script adapters, translation-memory migration, translation QA, and all bundled patch/asset utilities, plus the `skill/scripts/test_*.py` unit tests (adapter byte-exact round trips, QA gates, migration decisions, review import, and patch apply/rollback). Each release also publishes SHA-256 and CycloneDX SBOM evidence.
 
 ## Limits
 

@@ -19,9 +19,38 @@ from typing import Any, Iterable
 
 
 SCHEMA_VERSION = "vn-script-adapter/v1"
-ENGINE_EXTENSIONS = {"kirikiri": {".ks"}, "renpy": {".rpy"}, "nscripter": {".txt"}}
+ENGINE_EXTENSIONS = {
+    "kirikiri": {".ks"},
+    "renpy": {".rpy"},
+    "nscripter": {".txt"},
+    "tyrano": {".ks"},
+    "artemis": {".ast"},
+}
+# Engines whose targets are written inside double-quoted string literals.
+QUOTED_TARGET_ENGINES = frozenset({"renpy", "artemis"})
 JP_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
-RENPY_QUOTED_RE = re.compile(r'^(?P<prefix>\s*(?:(?:[A-Za-z_][\w.]*)\s+|old\s+|new\s+)?)"(?P<text>(?:\\.|[^"\\])*)"(?P<suffix>\s*(?:#.*)?)$')
+_RENPY_STRING = r'"(?:\\.|[^"\\])*"'
+_RENPY_TAIL = r'(?P<tail>(?:\s+(?:with\s+[^"#]+?|nointeract|id\s+[\w.]+)|\s*\([^"#]*\))*)\s*(?:#.*)?$'
+RENPY_DIALOGUE_RE = re.compile(
+    r'^(?P<prefix>\s*(?:(?P<speaker>[A-Za-z_][\w.]*(?:\s+[@\w.-]+)*?)\s+|(?P<string_speaker>' + _RENPY_STRING + r')\s+|new\s+)?)'
+    r'"(?P<text>(?:\\.|[^"\\])*)"' + _RENPY_TAIL
+)
+RENPY_MENU_RE = re.compile(r'^\s*"(?P<text>(?:\\.|[^"\\])*)"\s*(?:\([^"#]*\)\s*)?(?:if\s+[^"#]+?)?\s*:\s*(?:#.*)?$')
+ARTEMIS_TEXT_RE = re.compile(r'^\s*"(?P<text>(?:\\.|[^"\\])+)"\s*,?\s*(?:--.*)?$')
+ARTEMIS_NAME_RE = re.compile(r'^\s*name\s*=\s*\{\s*"(?P<text>(?:\\.|[^"\\])+)"\s*\}\s*,?\s*(?:--.*)?$')
+# Lines that open/close embedded script or markup blocks in KAG-style scenarios; their contents are never text.
+KAG_BLOCKS = {
+    "kirikiri": (("[iscript]", "@iscript"), ("[endscript]", "@endscript")),
+    "tyrano": (("[iscript]", "@iscript", "[html]", "@html"), ("[endscript]", "@endscript", "[endhtml]", "@endhtml")),
+}
+RENPY_UNDERSCORE_RE = re.compile(r'(?<![\w.])__?\(\s*"(?P<text>(?:\\.|[^"\\])*)"\s*\)')
+# Statements whose first word looks like a speaker but whose string is a path, name, or source text.
+RENPY_NON_DIALOGUE = frozenset({
+    "old", "voice", "play", "queue", "stop", "show", "scene", "hide", "image", "define", "default",
+    "jump", "call", "label", "window", "translate", "style", "screen", "transform", "init", "python",
+    "camera", "layeredimage", "pause", "return", "with", "at", "as", "behind", "onlayer", "zorder",
+    "text", "textbutton", "add", "use", "key", "action", "font", "background", "idle", "hover",
+})
 
 
 def _sha(text: str) -> str:
@@ -92,19 +121,50 @@ def _has_unescaped_quote(text: str) -> bool:
     return False
 
 
+def _renpy_segment(body: str) -> tuple[int, int] | None:
+    """Return the translatable string span of one Ren'Py line, or None.
+
+    Covers dialogue (with optional speaker, attributes, string speaker, `with`
+    transitions, arguments, and trailing comments), menu choices, `new` lines in
+    `translate ... strings` blocks, and the first `_()`/`__()` call on a line.
+    `old` lines are never extracted because they must keep matching the source.
+    """
+    match = RENPY_MENU_RE.match(body)
+    if match:
+        return match.span("text")
+    match = RENPY_DIALOGUE_RE.match(body)
+    if match:
+        speaker = match.group("speaker")
+        first_word = speaker.split()[0] if speaker else ""
+        if first_word not in RENPY_NON_DIALOGUE:
+            return match.span("text")
+    if body.lstrip().startswith("old "):
+        return None
+    match = RENPY_UNDERSCORE_RE.search(body)
+    return match.span("text") if match else None
+
+
 def _segment(engine: str, body: str) -> tuple[int, int] | None:
     stripped = body.strip()
     if not stripped:
         return None
     if engine == "renpy":
-        match = RENPY_QUOTED_RE.match(body)
-        return match.span("text") if match else None
+        return _renpy_segment(body)
     if engine == "kirikiri":
         if stripped.startswith((";", "*", "@")) or (stripped.startswith("[") and stripped.endswith("]")):
             return None
         start = len(body) - len(body.lstrip())
         end = len(body.rstrip())
         return (start, end) if end > start else None
+    if engine == "tyrano":
+        if stripped.startswith((";", "*", "@", "#", "/*")) or (stripped.startswith("[") and stripped.endswith("]")):
+            return None
+        start = len(body) - len(body.lstrip())
+        end = len(body.rstrip())
+        return (start, end) if end > start else None
+    if engine == "artemis":
+        match = ARTEMIS_TEXT_RE.match(body) or ARTEMIS_NAME_RE.match(body)
+        return match.span("text") if match else None
     if engine == "nscripter":
         if stripped.startswith((";", "*", "@")) or not JP_RE.search(stripped):
             return None
@@ -112,6 +172,17 @@ def _segment(engine: str, body: str) -> tuple[int, int] | None:
         end = len(body.rstrip())
         return (start, end) if end > start else None
     raise ValueError(f"unsupported engine: {engine}")
+
+
+def _block_end(engine: str, marker: str) -> tuple[str, ...]:
+    """Return the closing markers when `marker` opens a non-text block, else ()."""
+    if engine in KAG_BLOCKS:
+        openers, closers = KAG_BLOCKS[engine]
+        if marker.startswith(openers):
+            return closers
+    if engine == "tyrano" and marker.startswith("/*") and not marker.endswith("*/"):
+        return ("*/",)
+    return ()
 
 
 def _files(root: Path, engine: str) -> list[Path]:
@@ -135,8 +206,17 @@ def extract_records(root: Path, engine: str, encoding: str = "auto") -> list[dic
     for path in _files(root, engine):
         text, selected_encoding, bom = _decode(path, encoding)
         relative = path.relative_to(base).as_posix()
+        skip_until: tuple[str, ...] = ()
         for line_number, line in enumerate(text.splitlines(keepends=True), 1):
             body, newline = _line_body(line)
+            marker = body.strip().casefold()
+            if skip_until:
+                if marker.startswith(skip_until) or ("*/" in skip_until and "*/" in marker):
+                    skip_until = ()
+                continue
+            skip_until = _block_end(engine, marker)
+            if skip_until:
+                continue
             span = _segment(engine, body)
             if not span:
                 continue
@@ -213,8 +293,8 @@ def apply_records(source_root: Path, translations: Iterable[dict[str, Any]], out
                 raise ValueError(f"translation is empty: {record.get('segment_id')}")
             if "\r" in target or "\n" in target:
                 raise ValueError(f"multiline target is unsupported by the v1 line adapter: {record.get('segment_id')}")
-            if record.get("engine") == "renpy" and _has_unescaped_quote(target):
-                raise ValueError(f"Ren'Py target contains an unescaped quote: {record.get('segment_id')}")
+            if record.get("engine") in QUOTED_TARGET_ENGINES and _has_unescaped_quote(target):
+                raise ValueError(f"{record.get('engine')} target contains an unescaped quote: {record.get('segment_id')}")
             lines[index] = str(record.get("prefix", "")) + target + str(record.get("suffix", "")) + newline
             applied += 1
         destination = (output_root / Path(relative)).resolve(strict=False)
@@ -246,6 +326,11 @@ def _selftest() -> int:
     assert _segment("renpy", '    e "Hello {name}\\n"') == (7, 21)
     assert _segment("nscripter", "彼女「こんにちは」") == (0, 9)
     assert _segment("nscripter", "bg room.jpg") is None
+    assert _segment("renpy", '        "はい":') == (9, 11)
+    assert _segment("renpy", '    voice "v001.ogg"') is None
+    assert _segment("tyrano", "#あかね") is None and _segment("tyrano", "こんにちは[p]") == (0, 8)
+    assert _segment("artemis", '\t"おはよう。",') == (2, 7)
+    assert _segment("artemis", '{"rt2"},') is None
     assert _has_unescaped_quote('say \\"hello\\"') is False
     assert _has_unescaped_quote('say "hello"') is True
     with tempfile.TemporaryDirectory(prefix="vn-script-adapter-") as temp_value:
@@ -266,7 +351,7 @@ def _selftest() -> int:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Lossless source-script adapter for KiriKiri, Ren'Py, and NScripter.")
+    parser = argparse.ArgumentParser(description="Lossless source-script adapter for KiriKiri, TyranoScript, Ren'Py, Artemis .ast, and NScripter.")
     parser.add_argument("--selftest", action="store_true")
     sub = parser.add_subparsers(dest="command")
     extract = sub.add_parser("extract")
