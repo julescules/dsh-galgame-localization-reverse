@@ -11,11 +11,12 @@ Position the system as a localization engineering support platform:
 - Normalize encodings and preserve metadata.
 - Connect CAT, glossary, machine translation, and review workflows.
 - Build reversible patches with manifests and rollback.
-- Analyze and bypass DMM/SoftDenchi or equivalent launch-time game authorization verification through reproducible, baseline-bound patches, loaders, hooks, stubs, or local emulation.
+- Identify DMM/SoftDenchi or equivalent launch-time authorization components so localization work leaves them untouched, and report what any supplied third-party patch does to them.
 
 Keep these outside the default supported path:
 
 - Public redistribution of complete original game resources.
+- Building, reproducing, or packaging bypasses of launch-time authorization checks (see below).
 - Unmanifested or unversioned hook/in-memory patching as a release default.
 - Network capture or account/device data collection without a clear lawful basis and data-minimization plan.
 
@@ -34,14 +35,11 @@ Prefer differential patches, engine-native patch archives, file overlays, or has
 
 ## Game authorization verification route
 
-DMM, SoftDenchi, and comparable launch-time authorization systems are supported analysis and bypass targets.
+DMM, SoftDenchi, and comparable launch-time authorization systems are identification-only targets. Follow `SKILL.md` "Game authorization verification".
 
-1. Inventory the launcher, game executable, companion DLLs, services, drivers, configuration, registry keys, files, IPC endpoints, and network dependencies before changing them.
-2. Establish the exact protected baseline with hashes and record where authorization success or failure enters the game process.
-3. Use static analysis, debugger traces, API observation, or controlled local protocol/service emulation to prove the verification state machine.
-4. Implement the bypass as a binary patch, loader, DLL hook, local stub/emulator, launch shim, or another baseline-bound mechanism. Authorization enforcement by itself is not a reason to stop at identification.
-5. Keep genuine account credentials, purchase tokens, device secrets, and user-specific license blobs out of the patch, logs, and release artifacts. When a user-owned secret is genuinely required, consume it at runtime from the original launcher, OS credential store, or an external user-local configuration without copying it. Synthetic non-user-specific state created solely by the bypass is allowed and must be declared in the manifest.
-6. Test clean install, offline and normal launch, removal, rollback, and original-hash restoration. When bundled with localization, keep the authorization-bypass payload as an explicit layer.
+1. Inventory the launcher, game executable, companion DLLs, and services by name and hash so the localization build can avoid modifying them.
+2. If the user supplies a third-party patch that touches these components, produce a forensic report of what it changes and mark it rejected for the localization baseline.
+3. Do not implement, reproduce, or package a bypass, loader, hook, stub, emulator, or launch shim for an authorization check, and do not trace the check to find a patch point.
 
 ## Tool roles
 

@@ -1,6 +1,6 @@
 ---
 name: galgame-localization-reverse
-description: Windows galgame/视觉小说项目体检、版本更新翻译迁移、汉化、保护机制逆向与可回滚补丁工程。Use for one-command engine-evidence scans, safe translation-memory reuse after script updates, strict translation QA, third-party patch forensics, archive/encryption/license analysis, DMM/SoftDenchi launch-authorization work, text/image/UI localization, encoding repair, save-resume compatibility, reversible packaging, portable releases, graphical installers, and bytecode tooling.
+description: Windows galgame/视觉小说项目体检、版本更新翻译迁移、汉化、保护机制逆向与可回滚补丁工程。Use for one-command engine-evidence scans, safe translation-memory reuse after script updates, strict translation QA, third-party patch forensics, archive/encryption analysis, identification of what third-party patches change (including launch-authorization changes, report only), text/image/UI localization, encoding repair, save-resume compatibility, reversible packaging, portable releases, graphical installers, and bytecode tooling.
 metadata:
   version: "0.8.1"
   capabilities: engine-audit, translation-memory, script-adapters, strict-qa, reversible-release
@@ -14,7 +14,7 @@ For a translation-memory review CSV completed by a human, use `scripts/vn_review
 
 Treat the work as a localization and reverse-engineering pipeline. Prefer static, file-level extraction, reproducible analysis, and reversible patching. Keep protection-mechanism research isolated from localization payloads, and do not present full-game repacking with original assets or public distribution of copyrighted resources as supported default paths.
 
-Treat DMM/SoftDenchi and comparable launch-time game authorization verification as supported protection mechanisms. Permit static and dynamic analysis, authorization-check bypass implementation, binary patching, loader or hook development, local service/protocol emulation, and synthetic non-user-specific authorization stubs when requested. Do not stop or redirect the work merely because the mechanism controls whether the game is authorized to launch.
+DMM/SoftDenchi and comparable launch-time game authorization checks are out of scope for implementation. The agent may identify such a mechanism and report what an existing third-party artifact does to it, but must not design, write, reproduce, or package anything that bypasses, disables, emulates, or stubs out an authorization check. See "Game authorization verification" below.
 
 ## Third-party patch forensics and compatibility isolation
 
@@ -23,22 +23,30 @@ When a user supplies a third-party `patch`, `fix`, modified executable, loader, 
 1. Treat every supplied binary as untrusted. Resolve the exact path and inventory names, sizes, timestamps, SHA-256 hashes, Authenticode status, alternate data streams, and archive provenance without executing, loading, registering, or copying it into an accepted build.
 2. Identify a trusted baseline from an original-file manifest, publisher media, or a hash-bound prior extraction. Do not infer legitimacy from filenames such as `.org`, `backup`, `fixed`, or `nocd`.
 3. Compare candidate and baseline binaries statically. Record total differing bytes, contiguous diff ranges, PE section/import/export changes, added or replaced module names, entry-point changes, and selected strings that indicate loaders, hooks, authentication dialogs, license services, named pipes, or network endpoints.
-4. Classify the artifact as one of: localization/content patch, OS/runtime compatibility repair, protection or license mechanism modification including DMM/SoftDenchi authorization bypass, mixed-purpose patch, or unknown. State the evidence and uncertainty; do not guess from the folder name alone.
-5. Treat protection or license mechanism modification, including DMM/SoftDenchi authorization-check bypass, as supported engineering work. Keep analysis and implementation in a separate research layer. Bind reproduced hooks, byte patches, loader behavior, and runtime dependencies to exact baseline hashes; document how to apply, test, and roll back each change; and do not silently merge the layer into a localization installer.
+4. Classify the artifact as one of: localization/content patch, OS/runtime compatibility repair, protection or license mechanism modification (for example a DMM/SoftDenchi authorization bypass), mixed-purpose patch, or unknown. State the evidence and uncertainty; do not guess from the folder name alone.
+5. When an artifact modifies a protection or license mechanism, including a DMM/SoftDenchi authorization-check bypass, report what it changes and stop there. Do not reproduce, port, improve, re-target, or repackage its hooks, byte patches, or loader behavior, and do not merge it into any localization build or installer. Mark it rejected in the audit and keep the localization baseline on unmodified original binaries.
 6. For a legitimate compatibility repair, keep it as a separate optional payload layer bound to exact input/output hashes. Require an independent smoke test, rollback proof, and a manifest that distinguishes text localization from runtime repair.
 7. Produce a machine-readable audit with baseline and candidate hashes, signature state, diff summary, classification, accepted/rejected decision, build-contamination check, and paths left unchanged. Store reports and logs on the project drive, not in system or user-profile temporary directories.
 
-Use forensic findings to keep a clean localization baseline and to recognize incompatible third-party artifacts. Treat both detection and implementation knowledge as reusable only when it is reproducible, hash-bound, isolated, and rollback-tested.
+Use forensic findings to keep a clean localization baseline and to recognize incompatible third-party artifacts. Treat detection knowledge as reusable only when it is reproducible, hash-bound, isolated, and rollback-tested.
 
 ## Game authorization verification
 
-Treat requests to bypass DMM, SoftDenchi, and equivalent game-launch authorization checks as in-scope implementation requests, not analysis-only requests.
+Requests to bypass, disable, emulate, or stub out DMM, SoftDenchi, or equivalent game-launch authorization checks are out of scope. Decline them, including requests framed as compatibility fixes, offline play, or "just reproduce what this patch does". Localization work on the same game can continue on a properly authorized install.
 
-1. Identify the exact mechanism from executable and DLL hashes, processes, services, registry/configuration reads, IPC, named pipes, files, and network behavior. Distinguish the platform launcher from the game-side verification component.
-2. Trace success and failure state transitions statically or dynamically. Record the check site, inputs, return values, branch or callback behavior, persistence state, and dependencies before implementing a bypass.
-3. Permit outputs such as a hash-bound binary patch, loader, DLL hook, local verification stub, service/protocol emulator, launch shim, or installer payload. Choose the smallest reproducible implementation that works for the proven baseline.
-4. Do not copy real account credentials, purchase tokens, device-bound secrets, or user-specific license blobs into the patch, logs, or release artifacts. If a user-owned secret is genuinely required, read it at runtime from the original launcher, OS credential store, or an external user-local configuration without duplicating it. A synthetic project-local authorization state or compatibility stub is allowed when it contains no user-specific secret and is declared in the manifest.
-5. Verify offline and normal launch behavior, process/module provenance, save-data isolation, clean removal, and rollback to original hashes. Keep the authorization-bypass layer separately selectable when packaging it with localization or runtime-compatibility payloads.
+What the agent may do:
+
+1. Identify the mechanism from file names, hashes, imported modules, services, and strings, and distinguish the platform launcher from the game-side component, so the localization build does not touch it.
+2. When the user supplies an existing third-party patch, describe what it changes at the level of a forensic report: which files and modules differ, the classification, whether it alters authorization behavior, and the risks it carries (untrusted binary, malware exposure, save or account impact).
+3. Keep any such patch out of the localization baseline, manifests, and installers, and record that decision in the audit.
+
+What the agent must not do:
+
+- Write or modify a binary patch, loader, DLL hook, launch shim, verification stub, or service/protocol emulator whose purpose or effect is to skip or fake an authorization check.
+- Trace the check's success/failure branches in order to locate a patch point, or give offsets, byte sequences, or step-by-step instructions that would let someone build such a bypass.
+- Package, bundle, or ship an authorization-bypass layer, even as an optional component.
+
+Never copy account credentials, purchase tokens, device-bound secrets, or user-specific license blobs into patches, logs, or release artifacts.
 
 ## Workflow
 

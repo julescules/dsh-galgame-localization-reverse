@@ -6,7 +6,7 @@ Read this file to identify a Windows galgame/visual novel engine from on-disk ev
 
 1. Detect before extracting. Prefer observable files, archive magic bytes, and executable/DLL names over guesswork. Never infer an engine from folder names alone.
 2. Confirm with at least two independent signals: an archive magic byte plus a script signature, or an engine EXE/DLL name plus a config file layout.
-3. Once identified, pick the lowest-risk extraction route from the `Extraction route` column, and keep protection/authorization work in a separate research layer exactly as `SKILL.md` requires.
+3. Once identified, pick the lowest-risk extraction route from the `Extraction route` column, and leave protection/authorization components untouched; `SKILL.md` limits that area to identification and reporting.
 4. If nothing matches, fall back to the `Unknown/custom` route in `SKILL.md`: prove file boundaries, compression/encryption layers, and text ownership with DiE/GARbro/QuickBMS/Ghidra before building automation.
 
 Tool names below (GARbro, GARbro-derived scripts, QuickBMS, engine-specific extractors) are analysis backends. Bind every extraction and repack to exact input/output hashes, keep originals immutable, and prefer file-overlay or differential patches over full repacks, as in `SKILL.md` and `engine-and-tooling.md`.

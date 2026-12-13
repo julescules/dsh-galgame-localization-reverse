@@ -71,7 +71,7 @@ Model the patch in two required layers and one optional layer:
 
 A raw Projector adapter may replace its runtime INI and create an external movie, source-mode marker, and `Xtras` files. A baseline that already has that layout may need no adapter mutations.
 
-Do not package user-specific save files, account credentials, genuine license blobs, purchase tokens, device secrets, or unrelated user state. Never place save/progress patterns such as `*.dat`, `*.sav`, or `*.osv` into cleanup or rollback ownership merely by extension or historical filename. If an identically named runtime configuration file is truly patch-owned, bind that one exact path to a documented schema and baseline hash instead of using a wildcard. If a user-owned secret is genuinely required, read it at runtime from the original launcher, OS credential store, or an external user-local configuration without duplicating it in the package or logs. A DMM/SoftDenchi or equivalent authorization bypass may package a project-local loader, hook, compatibility stub, service/protocol emulator, launch shim, or synthetic non-user-specific authorization state when it is declared in the manifest and bound to exact baseline hashes. Classify runtime configuration and synthetic bypass state separately from user state.
+Do not package user-specific save files, account credentials, genuine license blobs, purchase tokens, device secrets, or unrelated user state. Never place save/progress patterns such as `*.dat`, `*.sav`, or `*.osv` into cleanup or rollback ownership merely by extension or historical filename. If an identically named runtime configuration file is truly patch-owned, bind that one exact path to a documented schema and baseline hash instead of using a wildcard. If a user-owned secret is genuinely required, read it at runtime from the original launcher, OS credential store, or an external user-local configuration without duplicating it in the package or logs. Do not package any DMM/SoftDenchi or equivalent authorization-bypass loader, hook, stub, emulator, launch shim, or synthetic authorization state; see `SKILL.md` "Game authorization verification". Classify runtime configuration separately from user state.
 
 Classify text files by runtime ownership rather than the `.txt` suffix. A README, manual, changelog, credits file, or other non-runtime document is not a version-defining game-core input: leave it out of source detection, payload, backup, rollback, cleanup ownership, and ASCII-filename normalization unless concrete engine access proves otherwise. Preserve the user's original documentation name, bytes, timestamps, and attributes through verify, install, failed install, upgrade, and rollback. This exclusion is not a wildcard for all text files: retain and hash-bind engine-consumed scripts or configuration such as NScripter `0.txt` when runtime evidence establishes ownership.
 
@@ -346,7 +346,7 @@ For every supported baseline, use a disposable fixture and complete this cycle:
 4. launch long enough to enumerate windows and detect immediate failure;
 5. rollback;
 6. verify original hashes and absence of adapter-created files;
-7. confirm save, account-credential, genuine-license, and unrelated user-state hashes never changed; verify declared synthetic project-local bypass state separately.
+7. confirm save, account-credential, genuine-license, and unrelated user-state hashes never changed.
 
 Assert that step 1 created no backup and changed no target file.
 
