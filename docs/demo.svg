@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="810" viewBox="0 0 1440 810" role="img" aria-labelledby="title desc">
-<title id="title">Galgame Doctor 0.9.1</title><desc id="desc">复用旧译文，让人工审核走完最后一步。功能示意图，非软件截图。</desc>
+<title id="title">Galgame Doctor 0.10.0</title><desc id="desc">复用旧译文，让人工审核走完最后一步。功能示意图，非软件截图。</desc>
 <rect width="1440" height="810" rx="28" fill="#101725"/>
 <circle cx="1390" cy="40" r="270" fill="#c9a3ff" opacity=".07"/>
 <g font-family="Segoe UI, Microsoft YaHei, sans-serif">
@@ -30,6 +30,6 @@
 </g>
 <text x="72" y="640" fill="#c9a3ff" font-size="25" font-weight="600">迁移 → 人工审核 → 导入 → 再迁移 → 严格 QA</text>
 <text x="72" y="687" fill="#bbc6d5" font-size="21">输出到新文件 · 游戏资源保持原样 · CSV 格式错误明确提示</text>
-<text x="72" y="762" fill="#8898af" font-size="17">v0.9.1 · 非官方社区插件 · 功能示意图 / NOT A SCREENSHOT</text>
+<text x="72" y="762" fill="#8898af" font-size="17">v0.10.0 · 非官方社区插件 · 功能示意图 / NOT A SCREENSHOT</text>
 <text x="1368" y="762" text-anchor="end" fill="#8898af" font-size="17">julescules / GitHub</text>
 </g></svg>
