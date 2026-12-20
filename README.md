@@ -96,7 +96,12 @@ python -X utf8 skill\scripts\vn_project_audit.py plan D:\Games\Example `
 | `artemis` | bare text strings and `name = {"..."}` speaker names in loose or extracted `.ast` | `{"tag"}` tables, keyed values, `--` comments |
 | `nscripter` | `0.txt` lines that contain Japanese | comments, labels, commands |
 
+Before trusting an adapter on a new game, run `verify` on the untouched install. It extracts, applies every segment back unchanged into a temp folder, and byte-compares each file; then it applies a unique probe string to every segment, re-extracts, and checks that every segment is still found at the same line with the same prefix and suffix. It writes nothing next to the game and exits 1 on any mismatch, so it is the quickest way to validate an engine (Artemis in particular) on a real title.
+
 ```powershell
+python -X utf8 skill\scripts\vn_script_adapter.py verify D:\Games\Example\script `
+  --engine artemis --report D:\project\verify-artemis.json
+
 python -X utf8 skill\scripts\vn_script_adapter.py extract D:\Games\Example `
   --engine kirikiri --output D:\project\translations.jsonl
 
@@ -104,7 +109,7 @@ python -X utf8 skill\scripts\vn_script_adapter.py apply D:\Games\Example `
   D:\project\translations.jsonl --output-root D:\project\rebuilt
 ```
 
-It does not open XP3/NSA/PFS archives or claim compiled-script support. Ren'Py and Artemis targets are written inside double-quoted strings, so apply rejects targets with an unescaped `"`.
+It does not open XP3/NSA/PFS archives or claim compiled-script support. Ren'Py and Artemis targets are written inside double-quoted strings, so apply rejects targets with an unescaped `"`. For cp932/GBK files, apply keeps the original bytes of every line it did not translate, so NEC/IBM duplicate symbols such as `≒` are not silently re-encoded.
 
 ### Safe translation migration after game updates
 
